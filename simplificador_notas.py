@@ -211,6 +211,87 @@ def call_chat_api(
         raise RuntimeError(f"Respuesta inesperada de API: {body}") from err
 
 
+def run_with_provider(provider: str, model: str, temperature: float, prompt: str) -> str:
+    if provider == "deepseek":
+        api_key = os.getenv("DEEPSEEK_API_KEY")
+        if not api_key:
+            raise RuntimeError("Falta DEEPSEEK_API_KEY para usar el proveedor deepseek.")
+        model_name = model or "deepseek-chat"
+        return call_chat_api(
+            base_url="https://api.deepseek.com",
+            api_key=api_key,
+            model=model_name,
+            temperature=temperature,
+            user_prompt=prompt,
+        )
+
+    if provider == "openai":
+        api_key = os.getenv("OPENAI_API_KEY")
+        if not api_key:
+            raise RuntimeError("Falta OPENAI_API_KEY para usar el proveedor openai.")
+        model_name = model or "gpt-4o-mini"
+        return call_chat_api(
+            base_url="https://api.openai.com/v1",
+            api_key=api_key,
+            model=model_name,
+            temperature=temperature,
+            user_prompt=prompt,
+        )
+
+    raise RuntimeError(f"Proveedor no soportado: {provider}")
+
+
+def validate_args(args: argparse.Namespace) -> None:
+    if not 0 <= args.temperatura <= 1:
+        raise ValueError("--temperatura debe estar entre 0 y 1.")
+
+
+def simplify_text(
+    raw_text: str,
+    audience: str,
+    provider: str = "auto",
+    model: str = "",
+    temperature: float = 0.2,
+    sin_fallback_local: bool = False,
+) -> str:
+    prompt = build_user_prompt(raw_text, audience)
+
+    result = ""
+    if provider == "local":
+        result = local_simplify(raw_text, audience)
+    elif provider in {"deepseek", "openai"}:
+        try:
+            result = run_with_provider(provider, model, temperature, prompt)
+        except RuntimeError as err:
+            if sin_fallback_local:
+                raise RuntimeError(str(err)) from err
+            result = local_simplify(raw_text, audience)
+    else:  # auto
+        errors: list[str] = []
+        for current_provider in ("deepseek", "openai"):
+            try:
+                result = run_with_provider(current_provider, model, temperature, prompt)
+                break
+            except RuntimeError as err:
+                errors.append(f"{current_provider}: {err}")
+
+        if not result:
+            if sin_fallback_local:
+                raise RuntimeError("No se pudo usar ningún proveedor API. " + " | ".join(errors))
+            result = local_simplify(raw_text, audience)
+
+    quality_errors = validate_output_quality(result)
+    if quality_errors:
+        if provider != "local" and not sin_fallback_local:
+            result = local_simplify(raw_text, audience)
+            quality_errors = validate_output_quality(result)
+
+        if quality_errors:
+            raise RuntimeError("; ".join(quality_errors))
+
+    return result
+
+
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description=(
@@ -267,41 +348,6 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
-def validate_args(args: argparse.Namespace) -> None:
-    if not 0 <= args.temperatura <= 1:
-        raise ValueError("--temperatura debe estar entre 0 y 1.")
-
-
-def run_with_provider(provider: str, model: str, temperature: float, prompt: str) -> str:
-    if provider == "deepseek":
-        api_key = os.getenv("DEEPSEEK_API_KEY")
-        if not api_key:
-            raise RuntimeError("Falta DEEPSEEK_API_KEY para usar el proveedor deepseek.")
-        model_name = model or "deepseek-chat"
-        return call_chat_api(
-            base_url="https://api.deepseek.com",
-            api_key=api_key,
-            model=model_name,
-            temperature=temperature,
-            user_prompt=prompt,
-        )
-
-    if provider == "openai":
-        api_key = os.getenv("OPENAI_API_KEY")
-        if not api_key:
-            raise RuntimeError("Falta OPENAI_API_KEY para usar el proveedor openai.")
-        model_name = model or "gpt-4o-mini"
-        return call_chat_api(
-            base_url="https://api.openai.com/v1",
-            api_key=api_key,
-            model=model_name,
-            temperature=temperature,
-            user_prompt=prompt,
-        )
-
-    raise RuntimeError(f"Proveedor no soportado: {provider}")
-
-
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
     try:
@@ -326,53 +372,18 @@ def main(argv: list[str] | None = None) -> int:
         print(f"OK: dry-run generado en {output_path}")
         return 0
 
-    result = ""
-    if args.proveedor == "local":
-        result = local_simplify(raw_text, args.audiencia)
-    elif args.proveedor in {"deepseek", "openai"}:
-        try:
-            result = run_with_provider(args.proveedor, args.modelo, args.temperatura, prompt)
-        except RuntimeError as err:
-            if args.sin_fallback_local:
-                print(f"ERROR: {err}", file=sys.stderr)
-                return 1
-            print(f"WARN: {err}", file=sys.stderr)
-            print("WARN: usando modelo local integrado como fallback.", file=sys.stderr)
-            result = local_simplify(raw_text, args.audiencia)
-    else:  # auto
-        errors: list[str] = []
-        for provider in ("deepseek", "openai"):
-            try:
-                result = run_with_provider(provider, args.modelo, args.temperatura, prompt)
-                break
-            except RuntimeError as err:
-                errors.append(f"{provider}: {err}")
-        if not result:
-            if args.sin_fallback_local:
-                print("ERROR: no se pudo usar ningún proveedor API.", file=sys.stderr)
-                for item in errors:
-                    print(f" - {item}", file=sys.stderr)
-                return 1
-            print("WARN: no se pudo usar ningún proveedor API.", file=sys.stderr)
-            for item in errors:
-                print(f" - {item}", file=sys.stderr)
-            print("WARN: usando modelo local integrado como fallback.", file=sys.stderr)
-            result = local_simplify(raw_text, args.audiencia)
-
-    quality_errors = validate_output_quality(result)
-    if quality_errors:
-        if args.proveedor != "local" and not args.sin_fallback_local:
-            print("WARN: salida API con calidad insuficiente; usando fallback local.", file=sys.stderr)
-            for item in quality_errors:
-                print(f" - {item}", file=sys.stderr)
-            result = local_simplify(raw_text, args.audiencia)
-            quality_errors = validate_output_quality(result)
-
-        if quality_errors:
-            print("ERROR: la validación de calidad de salida ha fallado.", file=sys.stderr)
-            for item in quality_errors:
-                print(f" - {item}", file=sys.stderr)
-            return 1
+    try:
+        result = simplify_text(
+            raw_text,
+            args.audiencia,
+            provider=args.proveedor,
+            model=args.modelo,
+            temperature=args.temperatura,
+            sin_fallback_local=args.sin_fallback_local,
+        )
+    except RuntimeError as err:
+        print(f"ERROR: {err}", file=sys.stderr)
+        return 1
 
     output_path.parent.mkdir(parents=True, exist_ok=True)
     output_path.write_text(result + "\n", encoding="utf-8")

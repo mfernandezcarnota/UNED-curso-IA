@@ -10,20 +10,23 @@ Los informes técnicos suelen incluir jerga, siglas y detalles de implementació
 - Baja adopción de recomendaciones técnicas.
 
 ## Solución propuesta
-El script `simplificador_notas.py` ofrece tres modos:
+El proyecto ofrece dos formas de uso:
 
-1. **DeepSeek (recomendado por coste):** usa `DEEPSEEK_API_KEY` y modelo `deepseek-chat`.
-2. **OpenAI:** usa `OPENAI_API_KEY` y modelo `gpt-4o-mini` por defecto.
-3. **Modelo local integrado (sin API):** se activa con `--proveedor local` o automáticamente como fallback si fallan las APIs.
+1. **CLI (`simplificador_notas.py`)** para automatización por comandos.
+2. **Interfaz web (`interfaz_web.py`)** para usuarios que prefieren copiar/pegar texto, importar archivo local o cargar notas desde URL.
+
+En ambos casos puedes usar:
+- **DeepSeek** (si hay `DEEPSEEK_API_KEY`).
+- **OpenAI** (si hay `OPENAI_API_KEY`).
+- **Modo local integrado** sin API.
 
 ## Requisitos
 - Python 3.9+
 - Para API DeepSeek: variable `DEEPSEEK_API_KEY`.
 - Para API OpenAI: variable `OPENAI_API_KEY`.
-- Sin API: usar `--proveedor local`.
 
 ## Archivo de prueba por defecto
-La herramienta usa por defecto `ejemplos/notas_tecnicas.md` como entrada y `ejemplos/informe_simple.md` como salida, para que puedas probarla sin parámetros adicionales.
+La CLI usa por defecto `ejemplos/notas_tecnicas.md` como entrada y `ejemplos/informe_simple.md` como salida.
 
 ```bash
 python simplificador_notas.py --proveedor local
@@ -31,7 +34,22 @@ python simplificador_notas.py --proveedor local
 
 Si quieres, puedes cambiar a cualquier otro archivo con `--input` y `--output`.
 
-## Uso rápido
+## Uso por interfaz gráfica (web)
+Lanza el servidor local:
+
+```bash
+python interfaz_web.py --host 0.0.0.0 --port 8000
+```
+
+Abre en tu navegador: `http://localhost:8000`
+
+### Flujo de uso en la interfaz
+- **Pegar texto**: escribe o pega notas técnicas en el textarea.
+- **Importar archivo**: usa el selector de archivo (`.txt`/`.md`) y se cargará automáticamente en el textarea.
+- **Cargar URL**: pega una URL con contenido textual y pulsa **Cargar URL**.
+- Ajusta audiencia/proveedor/temperatura y pulsa **Simplificar**.
+
+## Uso rápido CLI
 ### Opción A: DeepSeek
 ```bash
 python simplificador_notas.py \
@@ -67,7 +85,7 @@ python simplificador_notas.py \
 
 También puedes usar `--solo-prompt` como alias de `--dry-run`.
 
-## Opciones
+## Opciones CLI
 - `--input`: archivo de entrada (`.txt` o `.md`).
 - `--output`: archivo de salida en Markdown.
 - `--audiencia`: define el perfil lector.
@@ -93,6 +111,7 @@ Se incluyen tests unitarios para:
 - Validaciones (`--temperatura`, estructura de salida).
 - Errores esperados (credenciales/proveedor).
 - Modo `dry-run`.
+- Simplificación local vía API interna (`simplify_text`).
 
 Ejecución:
 
@@ -102,4 +121,5 @@ python3 -m unittest -v tests/test_simplificador_notas.py
 
 ## Limitaciones
 - El modo API depende de conectividad y credenciales.
+- La carga por URL espera contenido de texto accesible públicamente.
 - El modo local integrado no reemplaza un LLM avanzado, pero garantiza continuidad operativa cuando la API no está disponible.

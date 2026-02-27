@@ -37,6 +37,11 @@ class TestSimplificadorNotas(unittest.TestCase):
         errs = sn.validate_output_quality(out)
         self.assertEqual(errs, [])
 
+    def test_simplify_text_local(self):
+        raw = "- latencia alta\n- lock contention"
+        out = sn.simplify_text(raw, "cliente final", provider="local")
+        self.assertIn("## Resumen ejecutivo", out)
+
     def test_run_with_provider_missing_key_error(self):
         with mock.patch.dict(os.environ, {}, clear=True):
             with self.assertRaises(RuntimeError):
